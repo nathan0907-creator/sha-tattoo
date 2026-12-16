@@ -365,6 +365,8 @@ function verifierMdp(mdp, stocke) {
 // /salon : sur l'ordinateur, il est tiré au sort à chaque lancement (data/CODE-DE-CONFIGURATION.txt) ;
 // en ligne, c'est le secret SETUP_CODE choisi dans Cloudflare.
 let codeConfiguration = null;
+// Identifiant ou mot de passe oublié : le même secret SETUP_CODE permet d'en choisir de nouveaux.
+let codeSecours = '';
 const accesConfigure = () => Boolean(db.sha && db.sha.identifiant && db.sha.mdp);
 
 /**
@@ -428,6 +430,7 @@ function initialiser(nouveauStockage, { code = '', email = null } = {}) {
   for (const [k, s] of Object.entries(db.sessions)) if (s.exp < Date.now()) delete db.sessions[k];
 
   codeConfiguration = null;
+  codeSecours = String(code || '');
   if (!accesConfigure()) {
     db.sha = null;
     // Les anciennes connexions à l'espace salon ne valent plus.
@@ -1312,14 +1315,33 @@ route('POST', '/api/sha/configurer', (req, res, corps) => {
   if (accesConfigure()) throw new Erreur(409, 'L’accès est déjà configuré : connectez-vous.');
   // En ligne, sans secret SETUP_CODE dans Cloudflare, personne ne peut configurer l'accès.
   if (!codeConfiguration) throw new Erreur(503, 'Aucun code de configuration : ajoutez le secret SETUP_CODE dans Cloudflare.');
-  const saisi = String(corps.code || '').replace(/\s/g, '').replace(/-/g, '');
-  const attendu = codeConfiguration.replace(/\s/g, '').replace(/-/g, '');
-  if (saisi.length !== attendu.length || !crypto.timingSafeEqual(Buffer.from(saisi), Buffer.from(attendu))) {
-    throw new Erreur(403, 'Code de configuration incorrect.');
-  }
+  if (!memeCode(corps.code, codeConfiguration)) throw new Erreur(403, 'Code de configuration incorrect.');
   db.sha = { identifiant: identifiantValide(corps.identifiant), mdp: hacher(nouveauMotDePasse(corps.motDePasse)) };
   codeConfiguration = null;
   stockage.oublierCode();
+  sauver();
+  ouvrirSession(req, res, 'sha', 'sha');
+  return { ok: true };
+});
+
+/** Le code saisi est-il le bon ? (espaces et tirets ignorés, comparaison à temps constant) */
+function memeCode(saisi, attendu) {
+  const a = String(saisi || '').replace(/[\s-]/g, '');
+  const b = String(attendu || '').replace(/[\s-]/g, '');
+  return Boolean(b) && a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
+}
+
+// Identifiant ou mot de passe oublié : avec le code de secours (le secret SETUP_CODE de Cloudflare),
+// la tatoueuse choisit un nouvel identifiant et un nouveau mot de passe. Les anciennes connexions
+// au salon ne valent plus.
+route('POST', '/api/sha/reinitialiser', (req, res, corps) => {
+  limiter(req, 'sha-reinit', 6);
+  if (!accesConfigure()) throw new Erreur(409, 'Aucun accès à retrouver : choisissez votre identifiant et votre mot de passe.');
+  if (!codeSecours) throw new Erreur(503, 'Pas de code de secours : ajoutez le secret SETUP_CODE dans Cloudflare.');
+  if (!memeCode(corps.code, codeSecours)) throw new Erreur(403, 'Code de secours incorrect.');
+  const nouveau = { identifiant: identifiantValide(corps.identifiant), mdp: hacher(nouveauMotDePasse(corps.motDePasse)) };
+  db.sha = nouveau;
+  for (const [k, s] of Object.entries(db.sessions)) if (s.qui === 'sha') delete db.sessions[k];
   sauver();
   ouvrirSession(req, res, 'sha', 'sha');
   return { ok: true };
@@ -1947,7 +1969,7 @@ async function gerer(req, res) {
 // Sur l'ordinateur (npm start, les tests, la démo), le site démarre tout de suite sur le dossier
 // data/. Sur Cloudflare, c'est le salon (cloudflare/worker.js) qui l'initialise sur sa base.
 if (!SUR_CLOUDFLARE) {
-  initialiser(stockageFichiers(DATA), { email: choisirEnvoi(typeof process !== 'undefined' ? process.env : {}, CONFIG.emailExpediteur) });
+  initialiser(stockageFichiers(DATA), { code: (typeof process !== 'undefined' && process.env.SETUP_CODE) || '', email: choisirEnvoi(typeof process !== 'undefined' ? process.env : {}, CONFIG.emailExpediteur) });
 }
 
 if (typeof require !== 'undefined' && require.main === module) {

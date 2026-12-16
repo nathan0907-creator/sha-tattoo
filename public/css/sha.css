@@ -66,6 +66,11 @@
   text-transform: uppercase;
 }
 
+.connexion-oubli {
+  justify-self: center;
+  margin-top: .3rem;
+}
+
 /* ── Barre du haut ───────────────────────────────────────────────────── */
 
 .barre {

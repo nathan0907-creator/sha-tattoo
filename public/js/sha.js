@@ -57,20 +57,33 @@
   }
 
   /* ---------- Connexion (et première configuration de l'accès) ---------- */
-  async function vueConnexion() {
+  async function vueConnexion(oubli = false) {
     stopper();
     let configure = true;
     try { configure = (await api('GET', '/api/sha/etat')).configure; } catch { /* on propose la connexion */ }
     const erreur = el('p', { class: 'field-error', role: 'alert' });
     const nom = document.title.split(' · ').at(-1);
-    const form = configure
+    const form = configure && oubli
+      ? el('form', { class: 'connexion formulaire' },
+          el('a', { href: '/', class: 'brand' }, nom),
+          el('h1', { class: 'connexion-titre' }, 'Accès oublié'),
+          el('p', { class: 'field-hint' }, 'Avec le code de secours (le code de configuration donné à la mise en ligne du site), choisissez un nouvel identifiant et un nouveau mot de passe.'),
+          champ('Code de secours', { name: 'code', id: 'c-code', required: true, autocomplete: 'one-time-code', autocapitalize: 'off', spellcheck: 'false' }),
+          champ('Nouvel identifiant', { name: 'identifiant', id: 'c-id', required: true, autocomplete: 'username', autocapitalize: 'off', spellcheck: 'false', minlength: 3, maxlength: 40 }, 'Lettres, chiffres, point ou tiret.'),
+          champ('Nouveau mot de passe', { name: 'motDePasse', id: 'c-mdp', type: 'password', required: true, minlength: 10, autocomplete: 'new-password' }, '10 caractères minimum.'),
+          champ('Le même mot de passe', { name: 'confirmation', id: 'c-mdp2', type: 'password', required: true, autocomplete: 'new-password' }),
+          erreur,
+          bouton('Retrouver mon accès', { type: 'submit', class: 'btn--accent btn-plein' }, 'lock'),
+          el('button', { type: 'button', class: 'lien-discret connexion-oubli', onclick: () => vueConnexion() }, 'Revenir à la connexion'))
+      : configure
       ? el('form', { class: 'connexion formulaire' },
           el('a', { href: '/', class: 'brand' }, nom),
           el('h1', { class: 'connexion-titre' }, 'La rédaction'),
           champ('Identifiant', { name: 'identifiant', id: 'c-id', required: true, autocomplete: 'username', autocapitalize: 'off', spellcheck: 'false' }),
           champ('Mot de passe', { name: 'motDePasse', id: 'c-mdp', type: 'password', required: true, autocomplete: 'current-password' }),
           erreur,
-          bouton('Entrer', { type: 'submit', class: 'btn--accent btn-plein' }, 'arrow-right'))
+          bouton('Entrer', { type: 'submit', class: 'btn--accent btn-plein' }, 'arrow-right'),
+          el('button', { type: 'button', class: 'lien-discret connexion-oubli', onclick: () => vueConnexion(true) }, 'Identifiant ou mot de passe oublié ?'))
       : el('form', { class: 'connexion formulaire' },
           el('a', { href: '/', class: 'brand' }, nom),
           el('h1', { class: 'connexion-titre' }, 'Première connexion'),
@@ -85,11 +98,11 @@
       e.preventDefault();
       erreur.textContent = '';
       const d = Object.fromEntries(new FormData(form));
-      if (!configure && d.motDePasse !== d.confirmation) { erreur.textContent = 'Les deux mots de passe ne sont pas identiques.'; return; }
+      if ((!configure || oubli) && d.motDePasse !== d.confirmation) { erreur.textContent = 'Les deux mots de passe ne sont pas identiques.'; return; }
       const envoi = form.querySelector('[type=submit]');
       envoi.classList.add('occupe');
       try {
-        await api('POST', configure ? '/api/sha/connexion' : '/api/sha/configurer', d);
+        await api('POST', !configure ? '/api/sha/configurer' : oubli ? '/api/sha/reinitialiser' : '/api/sha/connexion', d);
         demarrer();
       } catch (err) {
         erreur.textContent = err.message;
