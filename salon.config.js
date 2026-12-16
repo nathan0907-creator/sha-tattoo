@@ -23,6 +23,8 @@ module.exports = {
 
   // L'expéditeur des e-mails (rappels de la veille) : une adresse du nom de domaine. Les réponses
   // vont à l'adresse de Shannon (Réglages → Rappels). Envoi : voir src/email.js et le README.
+  // Changer cette valeur remet l'accès au salon à zéro (page de première connexion) ; rien d'autre n'est effacé.
+  reinitialiserAcces: '2026-12-16',
   emailExpediteur: 'Sha Tattoo <rappel@shatattoo.com>',
 
   seo: { nearby: ['Lens', 'Harnes', 'Noyelles-sous-Lens'] },

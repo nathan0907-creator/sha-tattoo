@@ -429,6 +429,13 @@ function initialiser(nouveauStockage, { code = '', email = null } = {}) {
 
   for (const [k, s] of Object.entries(db.sessions)) if (s.exp < Date.now()) delete db.sessions[k];
 
+  // Remise à zéro de l'accès au salon (identifiant et mot de passe seulement : messages, agenda,
+  // réglages et photos sont gardés). Une seule fois par valeur de CONFIG.reinitialiserAcces.
+  if (CONFIG.reinitialiserAcces && db.accesReinitialise !== CONFIG.reinitialiserAcces) {
+    db.sha = null;
+    db.accesReinitialise = CONFIG.reinitialiserAcces;
+  }
+
   codeConfiguration = null;
   codeSecours = String(code || '');
   if (!accesConfigure()) {
