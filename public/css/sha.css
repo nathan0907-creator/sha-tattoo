@@ -441,81 +441,527 @@
   }
 }
 
-/* ── Agenda ──────────────────────────────────────────────────────────── */
+/* ── Agenda : la journée en blocs ────────────────────────────────────── */
 
-.agenda {
-  display: grid;
-  gap: 1.9rem;
+.planning-tete {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .8rem 1.2rem;
+  margin-bottom: 1.1rem;
 }
 
-.jour h2 {
-  margin-bottom: .7rem;
-  padding-block: .5rem .45rem;
+.planning-tete .page-titre {
+  margin: 0;
+}
+
+.planning-nav {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .4rem .6rem;
+  padding-block: .6rem;
   border-top: 4px solid var(--ink);
-  border-bottom: 1px solid var(--ink);
+}
+
+.planning-titre {
+  min-width: 0;
+  margin: 0;
+  text-align: center;
+  font-family: var(--font-head);
+  font-size: clamp(1.45rem, 3.4vw, 2.1rem);
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.planning-nav-outils {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  justify-content: flex-end;
+  gap: .6rem;
+}
+
+@media (min-width: 62rem) {
+  .planning-nav {
+    grid-template-columns: auto auto auto 1fr;
+  }
+
+  .planning-titre {
+    text-align: left;
+  }
+
+  .planning-nav-outils {
+    grid-column: auto;
+  }
+}
+
+.planning-date {
+  min-height: 2.5rem;
+  padding: .3rem .6rem;
+  border: 1px solid var(--line-strong, var(--hair));
+  border-radius: 2px;
+  background: var(--white);
+  color: var(--ink);
+  font: inherit;
+  font-size: .95rem;
+}
+
+/* La semaine : sept pastilles, le nombre de rendez-vous sous chaque jour. */
+.planning-semaine {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: .35rem;
+  margin-bottom: 1rem;
+}
+
+.planning-sjour {
+  display: grid;
+  justify-items: center;
+  gap: .05rem;
+  min-height: 4.1rem;
+  padding: .4rem .2rem;
+  border: 1px solid var(--line, var(--hair));
+  border-radius: 2px;
+  background: var(--white);
+  color: var(--ink);
+  transition: background-color .2s ease, border-color .2s ease;
+}
+
+.planning-sjour-nom {
   font-family: var(--font-label);
-  font-size: 1.15rem;
-  font-weight: 700;
-  letter-spacing: .055em;
+  font-size: .72rem;
+  font-weight: 500;
+  letter-spacing: .1em;
   text-transform: uppercase;
 }
 
-.jour ul {
-  display: grid;
-  gap: .55rem;
+.planning-sjour-num {
+  font-family: var(--font-head);
+  font-size: 1.35rem;
+  font-weight: 600;
+  line-height: 1;
 }
 
-.rdv {
-  display: grid;
-  grid-template-columns: 5.2rem minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 1rem;
-  width: 100%;
-  padding: .9rem 1rem;
-  border: 1px solid var(--ink);
+.planning-sjour-nb {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.35rem;
+  height: 1.35rem;
+  padding: 0 .3rem;
+  border-radius: 999px;
+  background: var(--gold);
+  color: var(--white);
+  font-size: .75rem;
+  font-weight: 600;
+}
+
+.planning-sjour-nb:empty {
+  visibility: hidden;
+}
+
+.planning-sjour.is-ferme {
+  background: repeating-linear-gradient(135deg, rgba(44, 32, 56, .06) 0 6px, transparent 6px 12px), var(--white);
+}
+
+.planning-sjour.is-passe {
+  color: var(--muted);
+}
+
+.planning-sjour.is-auj .planning-sjour-num {
+  color: var(--gold);
+}
+
+.planning-sjour.is-choisi {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--white);
+}
+
+.planning-sjour.is-choisi .planning-sjour-num {
+  color: var(--white);
+}
+
+.planning-sjour.is-choisi .planning-sjour-nb {
   background: var(--white);
-  text-align: left;
-  transition: background-color .2s ease;
+  color: var(--ink);
 }
 
 @media (hover: hover) {
-  .rdv:hover {
+  .planning-sjour:not(.is-choisi):hover {
+    border-color: var(--gold);
     background: var(--marker);
   }
 }
 
-.rdv-heure {
-  color: var(--gold);
-  font-family: var(--font-poster);
-  font-size: 2.3rem;
-  line-height: 1;
+.planning-note {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  margin: 0 0 .7rem;
+  padding: .6rem .8rem;
+  border-left: 4px solid var(--gold);
+  background: var(--violet-soft, var(--marker));
+  font-weight: 500;
 }
 
-.rdv-qui {
+.planning-note .icon {
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+}
+
+.planning-resume {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .3rem 1rem;
+  margin: 0 0 .7rem;
+  color: var(--muted);
+}
+
+.planning-saut {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  color: var(--gold);
+  font-weight: 500;
+}
+
+.planning-saut .icon {
+  width: 1rem;
+  height: 1rem;
+}
+
+/* La grille : une ligne par demi-heure, les rendez-vous posés par-dessus. */
+.planning-grille {
+  --ligne: 2.75rem;
+  --heures: 3.6rem;
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--ink);
+  background: var(--white);
+}
+
+.planning-ligne {
   display: grid;
-  gap: .1rem;
+  grid-template-columns: var(--heures) minmax(0, 1fr);
+  height: var(--ligne);
+  border-top: 1px dashed rgba(44, 32, 56, .14);
+}
+
+.planning-ligne:first-child {
+  border-top: 0;
+}
+
+.planning-ligne.is-heure {
+  border-top: 1px solid rgba(44, 32, 56, .3);
+}
+
+.planning-ligne.is-ferme {
+  background: repeating-linear-gradient(135deg, rgba(44, 32, 56, .06) 0 6px, transparent 6px 12px);
+}
+
+.planning-h {
+  padding: .25rem .5rem 0 0;
+  border-right: 1px solid rgba(44, 32, 56, .3);
+  color: var(--muted);
+  font-family: var(--font-label);
+  font-size: .8rem;
+  font-weight: 500;
+  text-align: right;
+}
+
+.planning-ajout,
+.planning-case {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: transparent;
+}
+
+.planning-ajout .icon {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+
+@media (hover: hover) {
+  .planning-ajout:hover {
+    background: var(--marker);
+    color: var(--gold);
+  }
+}
+
+.planning-ajout:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: -2px;
+  color: var(--gold);
+}
+
+.planning-calque {
+  position: absolute;
+  inset: 0 0 0 var(--heures);
+  pointer-events: none;
+}
+
+.planning-bloc {
+  position: absolute;
+  top: calc(var(--haut) * var(--ligne) + 2px);
+  left: calc(100% * var(--col) / var(--cols) + .3rem);
+  width: calc(100% / var(--cols) - .6rem);
+  height: calc(var(--long) * var(--ligne) - 4px);
+  display: flex;
+  flex-direction: column;
+  gap: .15rem;
+  min-height: calc(var(--ligne) / 2 - 4px);
+  padding: .35rem .6rem;
+  overflow: hidden;
+  border: 1px solid var(--ok);
+  border-left-width: 5px;
+  background: var(--ok-soft);
+  color: var(--ink);
+  text-align: left;
+  pointer-events: auto;
+  transition: box-shadow .15s ease, translate .15s ease;
+}
+
+.planning-bloc.etape-devis,
+.planning-bloc.etape-creneau {
+  border-color: var(--warn);
+  background: var(--warn-soft);
+}
+
+.planning-bloc.etape-devis {
+  border-style: dashed;
+  border-left-style: solid;
+}
+
+.planning-bloc.etape-devis_accepte,
+.planning-bloc.etape-acompte_declare,
+.planning-bloc.etape-discussion {
+  border-color: var(--gold);
+  background: var(--marker);
+}
+
+@media (hover: hover) {
+  .planning-bloc:hover {
+    z-index: 2;
+    box-shadow: 4px 4px 0 var(--ink);
+    translate: -1px -1px;
+  }
+}
+
+.planning-bloc:focus-visible {
+  z-index: 2;
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+
+.planning-bloc-nom,
+.planning-bloc-meta {
+  flex: none;
+}
+
+.planning-bloc-nom {
+  overflow: hidden;
+  font-family: var(--font-head);
+  font-size: 1.15rem;
+  font-weight: 700;
+  line-height: 1.1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.planning-bloc-meta {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: .88rem;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.planning-bloc-bas {
+  display: flex;
+  flex-wrap: wrap;
+  min-height: 0;
+  overflow: hidden;
+  align-items: center;
+  gap: .3rem .6rem;
+  margin-top: .1rem;
+}
+
+.planning-bloc-tel {
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+  font-size: .85rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.planning-bloc-tel .icon {
+  width: .9rem;
+  height: .9rem;
+}
+
+.planning-bloc .pastille {
+  position: static;
+}
+
+/* Un rendez-vous court (45 minutes ou moins) : nom et heure sur une ligne. */
+.planning-bloc.is-court {
+  flex-direction: row;
+  align-items: center;
+  gap: .5rem;
+  padding-block: 0;
+}
+
+.planning-bloc.is-court .planning-bloc-nom {
+  flex: none;
+  max-width: 55%;
+  font-size: 1rem;
+}
+
+.planning-bloc.is-nouveau {
+  animation: planning-nouveau 1s ease 3;
+}
+
+@keyframes planning-nouveau {
+  50% { box-shadow: 0 0 0 4px var(--gold-bright); }
+}
+
+.planning-maintenant {
+  position: absolute;
+  top: calc(var(--haut) * var(--ligne));
+  right: 0;
+  left: 0;
+  z-index: 3;
+  border-top: 2px solid var(--danger);
+  pointer-events: none;
+}
+
+.planning-maintenant span {
+  position: absolute;
+  top: -.62rem;
+  left: calc(-1 * var(--heures) + .15rem);
+  padding: 0 .3rem;
+  border-radius: 999px;
+  background: var(--danger);
+  color: var(--white);
+  font-size: .72rem;
+  font-weight: 600;
+  line-height: 1.2rem;
+}
+
+.planning-maintenant[hidden] {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .planning-bloc,
+  .planning-bloc.is-nouveau {
+    transition: none;
+    animation: none;
+  }
+}
+
+@media (max-width: 40rem) {
+  .planning-grille {
+    --ligne: 2.6rem;
+    --heures: 3rem;
+  }
+
+  .planning-titre {
+    font-size: clamp(1.1rem, 5.2vw, 1.45rem);
+  }
+
+  .planning-date {
+    flex: 1;
+  }
+
+  .planning-sjour {
+    min-height: 3.6rem;
+    padding-inline: 0;
+  }
+
+  .planning-sjour-nom {
+    font-size: .62rem;
+    letter-spacing: .04em;
+  }
+
+  .planning-bloc {
+    padding-inline: .45rem;
+  }
+}
+
+/* La fiche d'un rendez-vous, ouverte par-dessus l'agenda */
+.fiche-rdv {
+  width: min(36rem, 100%);
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  outline: none;
+}
+
+.fiche-qui {
+  flex: 1;
   min-width: 0;
 }
 
-.rdv-qui strong {
-  font-family: var(--font-head);
-  font-size: 1.25rem;
+.fiche-qui .box-title {
+  margin: 0;
 }
 
-.rdv-qui span {
+.fiche-sujet {
+  margin: .15rem 0 0;
   color: var(--muted);
-  font-size: 1.02rem;
 }
 
-@media (max-width: 34rem) {
-  .rdv {
-    grid-template-columns: 4.6rem minmax(0, 1fr);
+.fiche-resume {
+  display: grid;
+  justify-items: start;
+  gap: .4rem;
+  margin: .8rem 0;
+}
+
+.fiche-resume .creneau-date,
+.fiche-prix {
+  margin: 0;
+  font-weight: 500;
+}
+
+.fiche-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  margin-bottom: 1rem;
+}
+
+.fiche-outils {
+  display: grid;
+  gap: 1rem;
+}
+
+@media (max-width: 40rem) {
+  .modale-fond:has(.fiche-rdv) {
+    place-items: end stretch;
+    padding: 0;
   }
 
-  .rdv .badge {
-    grid-column: 2;
-    justify-self: start;
+  .fiche-rdv {
+    width: 100%;
+    max-height: 92dvh;
+    box-shadow: none;
+    border-width: 4px 0 0;
   }
+}
+
+.retour-agenda {
+  display: inline-grid;
 }
 
 /* ── Photos & flashs ─────────────────────────────────────────────────── */
@@ -849,10 +1295,6 @@
 
 .modale-tete .box-title {
   flex: 1;
-}
-
-.agenda-actions {
-  margin-bottom: 1.6rem;
 }
 
 /* ── Fermetures ──────────────────────────────────────────────────────── */

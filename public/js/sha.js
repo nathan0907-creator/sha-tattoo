@@ -5,7 +5,7 @@
 (() => {
   const { api, el, icone, bouton, ETAPES, avis } = Sha;
   const app = document.getElementById('app');
-  const etat = { onglet: 'demandes', projets: [], projetId: null, filtre: 'a-traiter', minuteries: [] };
+  const etat = { onglet: 'demandes', projets: [], projetId: null, filtre: 'a-traiter', minuteries: [], jour: null, retourAgenda: false, defilAgenda: null, nouveau: null };
 
   const A_TRAITER = (p) => p.nonLus > 0 || ['discussion', 'devis_accepte', 'acompte_declare'].includes(p.etape);
   const JOURS = [[1, 'Lundi'], [2, 'Mardi'], [3, 'Mercredi'], [4, 'Jeudi'], [5, 'Vendredi'], [6, 'Samedi'], [0, 'Dimanche']];
@@ -46,6 +46,7 @@
       etat.onglet = 'demandes';
       etat.filtre = 'tous';
       etat.projetId = lien;
+      etat.retourAgenda = false;
     }
     try {
       etat.projets = await api('GET', '/api/sha/projets');
@@ -119,7 +120,7 @@
   function coquille() {
     const nonLus = etat.projets.reduce((n, p) => n + p.nonLus, 0);
     const nav = el('nav', { class: 'onglets-espace', 'aria-label': 'Rubriques' },
-      ONGLETS.map(([k, nom, ic]) => el('button', { type: 'button', 'aria-current': etat.onglet === k ? 'page' : null, onclick: () => { etat.onglet = k; etat.projetId = null; coquille(); } },
+      ONGLETS.map(([k, nom, ic]) => el('button', { type: 'button', 'aria-current': etat.onglet === k ? 'page' : null, onclick: () => { etat.onglet = k; etat.projetId = null; etat.retourAgenda = false; etat.defilAgenda = null; coquille(); } },
         icone(ic), el('span', {}, nom), k === 'demandes' && nonLus ? el('b', { class: 'pastille-inline' }, String(nonLus)) : null)));
     const panneau = panneauAppli();
     const cloche = el('button', { type: 'button', class: 'icon-btn cloche', 'aria-label': 'Notifications et application', title: 'Notifications et application', 'aria-expanded': 'false',
@@ -228,7 +229,7 @@
           el('button', { type: 'button', 'aria-pressed': String(etat.filtre === 'tous'), onclick: () => { etat.filtre = 'tous'; rendreListe(); } }, `Toutes (${etat.projets.length})`)),
         visibles.length
           ? el('ul', { class: 'projets' }, visibles.map((p) => el('li', {},
-              el('button', { type: 'button', class: 'projet-ligne' + (p.id === etat.projetId ? ' actif' : ''), onclick: () => { etat.projetId = p.id; coquille(); } },
+              el('button', { type: 'button', class: 'projet-ligne' + (p.id === etat.projetId ? ' actif' : ''), onclick: () => { etat.projetId = p.id; etat.retourAgenda = false; etat.defilAgenda = null; coquille(); } },
                 el('span', { class: 'projet-titre' }, p.client || 'Client'),
                 el('span', { class: 'projet-sujet' }, p.titre),
                 p.apercu ? el('span', { class: 'projet-apercu' }, p.apercu) : null,
@@ -262,8 +263,12 @@
     const rendre = (q) => {
       p = q;
       signature = q.messages.length + q.etape;
+      // Venue de l'agenda : un bouton y ramène, au même jour et à la même hauteur.
+      const versAgenda = () => { etat.onglet = 'agenda'; etat.projetId = null; etat.retourAgenda = false; coquille(); };
       tete.replaceChildren(
-        el('button', { type: 'button', class: 'icon-btn retour-mobile', 'aria-label': 'Retour à la liste', onclick: () => { etat.projetId = null; coquille(); } }, icone('arrow-left')),
+        etat.retourAgenda
+          ? el('button', { type: 'button', class: 'icon-btn retour-agenda', 'aria-label': 'Retour à l’agenda', title: 'Retour à l’agenda', onclick: versAgenda }, icone('arrow-left'))
+          : el('button', { type: 'button', class: 'icon-btn retour-mobile', 'aria-label': 'Retour à la liste', onclick: () => { etat.projetId = null; coquille(); } }, icone('arrow-left')),
         el('div', {}, el('p', { class: 'detail-titre' }, q.titre), el('span', { class: 'badge badge-' + q.etape }, ETAPES[q.etape])));
       const enBas = defile.scrollHeight - defile.scrollTop - defile.clientHeight < 80;
       fil.replaceChildren(...q.messages.map((m) => bulle(q, m)));
@@ -517,12 +522,19 @@
    * Le formulaire, dans une fenêtre : pour qui (un compte client, ou une personne sans compte),
    * l'objet, la date, la durée choisie librement et, si besoin, un acompte.
    */
-  async function ouvrirNouveauRdv({ depuis = null } = {}) {
+  async function ouvrirNouveauRdv({ depuis = null, debut = '' } = {}) {
     let clients = [];
     if (!depuis) {
       try { clients = await api('GET', '/api/sha/clients'); } catch (e) { return gererErreur(e); }
     }
     const fond = el('div', { class: 'modale-fond' });
+    // En fermant, le focus revient là où il était (la fiche de l'agenda, par exemple).
+    const avant = document.activeElement;
+    const fermerFenetre = () => {
+      fond.remove();
+      const retour = avant && avant.isConnected ? avant : [...document.querySelectorAll('.modale')].at(-1);
+      if (retour) retour.focus({ preventScroll: true });
+    };
     const erreur = el('p', { class: 'field-error', role: 'alert' });
     const choixClient = el('select', { name: 'client', id: 'n-client' },
       el('option', { value: '' }, 'Personne sans compte'),
@@ -536,12 +548,12 @@
     const form = el('form', { class: 'modale formulaire', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'n-titre' },
       el('div', { class: 'modale-tete' },
         el('h2', { class: 'box-title', id: 'n-titre' }, depuis ? 'Nouveau rendez-vous · ' + (depuis.client ? `${depuis.client.prenom} ${depuis.client.nom}`.trim() : '') : 'Ajouter un rendez-vous'),
-        el('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Fermer', onclick: () => fond.remove() }, icone('close'))),
+        el('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Fermer', onclick: fermerFenetre }, icone('close'))),
       depuis ? null : el('div', { class: 'field' }, el('label', { for: 'n-client' }, 'Client'), choixClient),
       depuis ? null : sansCompte,
       champ('Objet', { name: 'titre', id: 'n-objet', required: true, maxlength: 80, valeur: depuis ? 'Retouche · ' + depuis.titre.replace(/^Retouche · /, '') : '', placeholder: 'Retouche, suite de la séance, petit tatouage…' }),
       el('div', { class: 'field' }, el('label', { for: 'n-duree' }, 'Durée'), dureeRdv),
-      choixCreneau({ id: null }, { selectDuree: dureeRdv, requis: true, prefixe: 'n' }),
+      choixCreneau({ id: null }, { debut, selectDuree: dureeRdv, requis: true, prefixe: 'n' }),
       el('div', { class: 'deux' },
         champ('Prix (€, facultatif)', { name: 'prix', id: 'n-prix', type: 'number', min: 0, inputmode: 'numeric' }),
         champ('Acompte (€, facultatif)', { name: 'acompte', id: 'n-acompte', type: 'number', min: 0, inputmode: 'numeric' }, 'Sans acompte, le rendez-vous est confirmé tout de suite.')),
@@ -561,17 +573,26 @@
         fond.remove();
         avis('Rendez-vous fixé.', 'info');
         await rafraichirListe();
+        // Depuis l'agenda, on y reste : il s'ouvre au jour du nouveau rendez-vous, qui est mis en évidence.
+        if (etat.onglet === 'agenda' && redessinerAgenda) {
+          document.querySelectorAll('.modale-fond').forEach((x) => x.remove());
+          etat.jour = d.debut.slice(0, 10);
+          etat.nouveau = q.id;
+          redessinerAgenda();
+          return;
+        }
         etat.onglet = 'demandes';
         etat.filtre = 'tous';
         etat.projetId = q.id;
+        etat.retourAgenda = false;
         coquille();
       } catch (err) {
         erreur.textContent = err.message;
         envoi.classList.remove('occupe');
       }
     });
-    fond.addEventListener('click', (e) => { if (e.target === fond) fond.remove(); });
-    fond.addEventListener('keydown', (e) => { if (e.key === 'Escape') fond.remove(); });
+    fond.addEventListener('click', (e) => { if (e.target === fond) fermerFenetre(); });
+    fond.addEventListener('keydown', (e) => { if (e.key === 'Escape') fermerFenetre(); });
     fond.append(form);
     document.body.append(fond);
     form.querySelector('select, input').focus();
@@ -654,37 +675,301 @@
         el('div', { class: 'fermetures-col' }, el('section', { class: 'outil' }, el('h2', { class: 'box-title' }, 'À venir'), liste), feries))));
   }
 
-  /* ---------- Agenda ---------- */
-  function vueAgenda(zone) {
-    const auj = maintenantLocal().slice(0, 10);
-    const rdv = etat.projets
-      .filter((p) => p.creneau && p.etape !== 'annule' && p.creneau.debut.slice(0, 10) >= auj)
-      .sort((a, b) => a.creneau.debut.localeCompare(b.creneau.debut));
-    const jours = new Map();
-    for (const p of rdv) {
-      const j = p.creneau.debut.slice(0, 10);
-      if (!jours.has(j)) jours.set(j, []);
-      jours.get(j).push(p);
+  /* ---------- Agenda : la journée en blocs ----------
+     Une journée à la fois, heure par heure, chaque rendez-vous dessiné à sa place et à sa
+     longueur. Un appui sur un bloc ouvre sa fiche PAR-DESSUS l'agenda : en la fermant, on
+     retrouve l'agenda là où on l'avait laissé (jour et position), sans tout faire défiler. */
+  const PAS = 30; // minutes par ligne de la grille
+  const deux = (n) => String(n).padStart(2, '0');
+  const enMinutes = (hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+  const enHeure = (m) => `${deux(Math.floor(m / 60))}:${deux(m % 60)}`;
+  const heureFr = (m) => `${Math.floor(m / 60) % 24}h${deux(m % 60)}`;
+  const dateDe = (iso) => { const [a, m, j] = iso.split('-').map(Number); return new Date(a, m - 1, j); };
+  const isoDe = (d) => `${d.getFullYear()}-${deux(d.getMonth() + 1)}-${deux(d.getDate())}`;
+  const decaler = (iso, n) => { const d = dateDe(iso); d.setDate(d.getDate() + n); return isoDe(d); };
+  const fmtLong = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const fmtCourt = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+  const majuscule = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  let redessinerAgenda = null; // posé par l'agenda affiché, pour se mettre à jour après une action
+
+  /** « 09:00-12:30 / 13:30-17:00 » → [{ start, end }] en minutes. */
+  function lirePlages(texte) {
+    return String(texte || '').split('/').map((s) => s.trim()).filter(Boolean).map((s) => {
+      const [a = '', b = ''] = s.split('-').map((x) => x.trim());
+      return { start: enMinutes(a), end: enMinutes(b) };
+    }).filter((p) => Number.isFinite(p.start) && Number.isFinite(p.end) && p.end > p.start);
+  }
+
+  /** Les heures d'ouverture d'un jour, avec la même règle que le site (exception, puis férié, puis semaine type). */
+  function horairesDuJour(iso, cadre) {
+    const semaine = lirePlages(cadre.reglages['h' + dateDe(iso).getDay()]);
+    const exc = cadre.cal.exceptions.filter((x) => x.du <= iso && iso <= (x.au || x.du)).sort((x, y) => (x.at || 0) - (y.at || 0)).at(-1);
+    if (exc) {
+      if (exc.type === 'fermeture') return { plages: [], note: 'Fermé ce jour-là' + (exc.motif ? ' : ' + exc.motif : '') + '.' };
+      const plages = Array.isArray(exc.plages) && exc.plages.length ? exc.plages : semaine;
+      return { plages, note: (exc.type === 'ouverture' ? 'Ouverture exceptionnelle' : 'Horaires modifiés') + (exc.horaires ? ' : ' + exc.horaires : '') + (exc.motif ? ' · ' + exc.motif : '') + '.' };
     }
-    const fmtJour = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
-    zone.append(el('div', { class: 'page' },
-      el('h1', { class: 'page-titre' }, 'Agenda'),
-      el('p', { class: 'deck' }, 'Les rendez-vous à venir. Ceux qui attendent leur acompte ne sont pas encore confirmés.'),
-      el('p', { class: 'actions agenda-actions' }, bouton('Ajouter un rendez-vous', { class: 'btn--accent', onclick: () => ouvrirNouveauRdv() }, 'plus')),
-      rdv.length
-        ? el('div', { class: 'agenda' }, [...jours].map(([j, ps]) => {
-            const [a, m, d] = j.split('-').map(Number);
-            return el('section', { class: 'jour' },
-              el('h2', {}, fmtJour.format(new Date(a, m - 1, d))),
-              el('ul', {}, ps.map((p) => el('li', { class: 'rdv-ligne' },
-                el('button', { type: 'button', class: 'rdv', onclick: () => { etat.onglet = 'demandes'; etat.filtre = 'tous'; etat.projetId = p.id; coquille(); } },
-                  el('span', { class: 'rdv-heure' }, p.creneau.debut.slice(11).replace(':', 'h')),
-                  el('span', { class: 'rdv-qui' }, el('strong', {}, p.client), el('span', {}, p.titre + ' · ' + Sha.duree(p.creneau.duree))),
-                  el('span', { class: 'badge badge-' + p.etape }, ETAPES[p.etape])),
-                // Le numéro de la personne : un appui l'appelle (ou lui écrit, depuis le téléphone).
-                p.telephone ? el('a', { class: 'rdv-tel', href: 'tel:' + p.telephone.replace(/\s/g, '') }, icone('phone'), p.telephone) : null))));
-          }))
-        : el('p', { class: 'vide-espace' }, 'Aucun rendez-vous à venir.')));
+    const ferie = cadre.cal.feries.prochains.find((f) => f.date === iso);
+    if (ferie && !ferie.ouvert) return { plages: [], note: `Jour férié (${ferie.nom}) : fermé.` };
+    if (!semaine.length) return { plages: [], note: 'Jour de fermeture habituel.' };
+    return { plages: semaine, note: ferie ? `Jour férié (${ferie.nom}) : ouvert.` : '' };
+  }
+
+  const rdvActifs = () => etat.projets.filter((p) => p.creneau && p.etape !== 'annule');
+  const rdvDuJour = (iso) => rdvActifs()
+    .filter((p) => p.creneau.debut.slice(0, 10) === iso)
+    .map((p) => { const start = enMinutes(p.creneau.debut.slice(11, 16)); return { p, start, end: Math.min(24 * 60, start + p.creneau.duree), vraieFin: start + p.creneau.duree }; })
+    .sort((a, b) => a.start - b.start || b.end - a.end);
+
+  /** Les rendez-vous qui se chevauchent se rangent côte à côte (colonne et nombre de colonnes du groupe). */
+  function cote(items) {
+    let groupe = [];
+    let fin = -1;
+    const fermer = () => { const n = Math.max(...groupe.map((g) => g.col)) + 1; groupe.forEach((g) => { g.n = n; }); };
+    for (const it of items) {
+      if (groupe.length && it.start >= fin) { fermer(); groupe = []; fin = -1; }
+      const prises = groupe.filter((g) => g.end > it.start).map((g) => g.col);
+      let c = 0;
+      while (prises.includes(c)) c++;
+      it.col = c;
+      groupe.push(it);
+      fin = Math.max(fin, it.end);
+    }
+    if (groupe.length) fermer();
+    return items;
+  }
+
+  async function vueAgenda(zone) {
+    const auj = maintenantLocal().slice(0, 10);
+    if (!etat.jour) etat.jour = auj;
+    const cadre = { reglages: {}, cal: { exceptions: [], feries: { prochains: [] } } };
+    const [reglages, cal] = await Promise.all([
+      api('GET', '/api/sha/reglages').catch(() => null),
+      api('GET', '/api/sha/calendrier').catch(() => null),
+      rafraichirListe(),
+    ]);
+    if (!zone.isConnected || etat.onglet !== 'agenda') return; // on a changé d'onglet entre-temps
+    if (reglages) cadre.reglages = reglages;
+    if (cal) cadre.cal = { exceptions: cal.exceptions || [], feries: { prochains: (cal.feries && cal.feries.prochains) || [] } };
+
+    const page = el('div', { class: 'page page-large planning' });
+    const corps = el('div', { class: 'planning-corps' });
+    let ligneMaintenant = null;
+    let debutGrille = 0;
+
+    const allerA = (iso) => { etat.jour = iso; dessiner(); };
+
+    function entete() {
+      const jour = etat.jour;
+      const date = el('input', { type: 'date', class: 'planning-date', value: jour, 'aria-label': 'Aller à une date' });
+      date.addEventListener('change', () => { if (/^\d{4}-\d{2}-\d{2}$/.test(date.value)) allerA(date.value); });
+      // La semaine du jour affiché : un appui sur un jour l'ouvre ; le nombre de rendez-vous est noté dessous.
+      const lundi = decaler(jour, -((dateDe(jour).getDay() + 6) % 7));
+      const semaine = el('div', { class: 'planning-semaine', role: 'group', 'aria-label': 'Jours de la semaine' },
+        Array.from({ length: 7 }, (_, i) => {
+          const iso = decaler(lundi, i);
+          const n = rdvDuJour(iso).length;
+          const d = dateDe(iso);
+          const ferme = !horairesDuJour(iso, cadre).plages.length;
+          return el('button', {
+            type: 'button',
+            class: 'planning-sjour' + (iso === jour ? ' is-choisi' : '') + (iso === auj ? ' is-auj' : '') + (ferme ? ' is-ferme' : '') + (iso < auj ? ' is-passe' : ''),
+            'aria-pressed': String(iso === jour),
+            'aria-label': majuscule(fmtCourt.format(d)) + ' · ' + (n ? `${n} rendez-vous` : 'aucun rendez-vous'),
+            onclick: () => allerA(iso),
+          },
+          el('span', { class: 'planning-sjour-nom' }, new Intl.DateTimeFormat('fr-FR', { weekday: 'short' }).format(d).replace('.', '')),
+          el('span', { class: 'planning-sjour-num' }, String(d.getDate())),
+          el('span', { class: 'planning-sjour-nb' }, n ? String(n) : ''));
+        }));
+      return [
+        el('div', { class: 'planning-tete' },
+          el('h1', { class: 'page-titre' }, 'Agenda'),
+          bouton('Ajouter un rendez-vous', { class: 'btn--accent', onclick: () => ouvrirNouveauRdv({ debut: etat.jour >= auj ? etat.jour + 'T' : '' }) }, 'plus')),
+        el('div', { class: 'planning-nav' },
+          el('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Jour précédent', title: 'Jour précédent', onclick: () => allerA(decaler(etat.jour, -1)) }, icone('chevron-left')),
+          el('h2', { class: 'planning-titre', 'aria-live': 'polite' }, majuscule(fmtLong.format(dateDe(jour)))),
+          el('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Jour suivant', title: 'Jour suivant', onclick: () => allerA(decaler(etat.jour, 1)) }, icone('chevron-right')),
+          el('div', { class: 'planning-nav-outils' },
+            el('button', { type: 'button', class: 'btn btn--outline btn--small', disabled: jour === auj, onclick: () => allerA(auj) }, el('span', { 'data-text': 'Aujourd’hui' }, 'Aujourd’hui')),
+            date)),
+        semaine,
+      ];
+    }
+
+    function dessinerCorps() {
+      const jour = etat.jour;
+      const { plages, note } = horairesDuJour(jour, cadre);
+      const items = cote(rdvDuJour(jour));
+      // La grille va de l'ouverture à la fermeture, élargie si un rendez-vous déborde.
+      let de = plages.length ? Math.min(...plages.map((p) => p.start)) : 10 * 60;
+      let a = plages.length ? Math.max(...plages.map((p) => p.end)) : 18 * 60;
+      for (const it of items) { de = Math.min(de, it.start); a = Math.max(a, it.end); }
+      de = Math.max(0, Math.floor(de / PAS) * PAS);
+      a = Math.min(24 * 60, Math.ceil(a / PAS) * PAS);
+      debutGrille = de;
+      const maintenantMin = enMinutes(maintenantLocal().slice(11, 16));
+      const reservable = (m) => m >= 8 * 60 && m <= 20 * 60 && (jour > auj || (jour === auj && m >= maintenantMin));
+
+      const lignes = [];
+      for (let m = de; m < a; m += PAS) {
+        const ouvert = plages.some((p) => m >= p.start && m < p.end);
+        lignes.push(el('div', { class: 'planning-ligne' + (ouvert ? '' : ' is-ferme') + (m % 60 === 0 ? ' is-heure' : '') },
+          el('span', { class: 'planning-h' }, m % 60 === 0 ? heureFr(m) : ''),
+          reservable(m)
+            ? el('button', { type: 'button', class: 'planning-ajout', 'aria-label': `Ajouter un rendez-vous à ${heureFr(m)}`, title: `Ajouter un rendez-vous à ${heureFr(m)}`, onclick: () => ouvrirNouveauRdv({ debut: `${jour}T${enHeure(m)}` }) }, icone('plus'))
+            : el('span', { class: 'planning-case' })));
+      }
+
+      const calque = el('div', { class: 'planning-calque' });
+      for (const it of items) {
+        const { p } = it;
+        const court = it.end - it.start <= 45;
+        const bloc = el('button', { type: 'button', 'data-id': p.id, class: `planning-bloc etape-${p.etape}` + (court ? ' is-court' : '') + (etat.nouveau === p.id ? ' is-nouveau' : ''), onclick: (e) => ouvrirFiche(p.id, e.currentTarget) },
+          el('span', { class: 'planning-bloc-nom' }, p.client || 'Client'),
+          el('span', { class: 'planning-bloc-meta' }, `${heureFr(it.start)} – ${heureFr(it.vraieFin)}${it.vraieFin > 24 * 60 ? ' (lendemain)' : ''} · ${p.titre}`),
+          court ? null : el('span', { class: 'planning-bloc-bas' },
+            el('span', { class: 'badge badge-' + p.etape }, ETAPES[p.etape]),
+            p.telephone ? el('span', { class: 'planning-bloc-tel' }, icone('phone'), p.telephone) : null,
+            p.nonLus ? el('span', { class: 'pastille', title: 'Messages non lus' }, String(p.nonLus)) : null));
+        bloc.style.setProperty('--haut', String((it.start - de) / PAS));
+        bloc.style.setProperty('--long', String((it.end - it.start) / PAS));
+        bloc.style.setProperty('--col', String(it.col));
+        bloc.style.setProperty('--cols', String(it.n));
+        calque.append(bloc);
+      }
+      ligneMaintenant = jour === auj ? el('div', { class: 'planning-maintenant', 'aria-hidden': 'true' }, el('span', {})) : null;
+      if (ligneMaintenant) calque.append(ligneMaintenant);
+      etat.nouveau = null;
+
+      const resume = items.length
+        ? el('p', { class: 'planning-resume' }, `${items.length} rendez-vous · de ${heureFr(items[0].start)} à ${heureFr(Math.max(...items.map((i) => i.end)))}`)
+        : prochain(jour);
+
+      corps.replaceChildren(...[
+        note ? el('p', { class: 'planning-note' }, icone('info'), note) : null,
+        resume,
+        el('div', { class: 'planning-grille' }, calque, lignes)].filter(Boolean));
+      placerMaintenant();
+    }
+
+    /** Un jour sans rendez-vous : on propose d'aller directement au suivant (ou au précédent). */
+    function prochain(jour) {
+      const tous = rdvActifs().map((p) => p.creneau.debut.slice(0, 10));
+      const apres = tous.filter((d) => d > jour).sort()[0];
+      const avant = tous.filter((d) => d < jour && d >= auj).sort().at(-1);
+      const cible = apres || avant;
+      return el('p', { class: 'planning-resume' }, 'Aucun rendez-vous ce jour-là.',
+        cible ? el('button', { type: 'button', class: 'lien-discret planning-saut', onclick: () => allerA(cible) },
+          (apres ? 'Prochain rendez-vous : ' : 'Rendez-vous précédent : ') + fmtCourt.format(dateDe(cible)), icone(apres ? 'arrow-right' : 'arrow-left')) : null);
+    }
+
+    function placerMaintenant() {
+      if (!ligneMaintenant) return;
+      const maintenant = maintenantLocal();
+      if (maintenant.slice(0, 10) !== etat.jour) { ligneMaintenant.hidden = true; return; }
+      const m = enMinutes(maintenant.slice(11, 16));
+      const lignes = corps.querySelectorAll('.planning-ligne').length;
+      const pos = (m - debutGrille) / PAS;
+      ligneMaintenant.hidden = pos < 0 || pos > lignes;
+      ligneMaintenant.style.setProperty('--haut', String(pos));
+      ligneMaintenant.firstChild.textContent = heureFr(m);
+    }
+
+    function dessiner() {
+      page.replaceChildren(...entete(), corps);
+      dessinerCorps();
+    }
+
+    redessinerAgenda = () => { if (page.isConnected) dessiner(); };
+    dessiner();
+    zone.append(page);
+    // Retour depuis une conversation : on revient à la même hauteur dans l'agenda.
+    if (etat.defilAgenda != null) {
+      const y = etat.defilAgenda;
+      etat.defilAgenda = null;
+      requestAnimationFrame(() => window.scrollTo(0, y));
+    }
+    toutes(60000, placerMaintenant);
+    // Les nouveautés (un rendez-vous pris, un acompte reçu) apparaissent sans rien recharger.
+    toutes(30000, async () => {
+      const avant = JSON.stringify(rdvActifs().map((p) => [p.id, p.etape, p.creneau, p.client, p.titre, p.nonLus]));
+      await rafraichirListe();
+      if (!page.isConnected) return;
+      const apres = JSON.stringify(rdvActifs().map((p) => [p.id, p.etape, p.creneau, p.client, p.titre, p.nonLus]));
+      if (avant !== apres) dessiner();
+    });
+  }
+
+  /**
+   * La fiche d'un rendez-vous, par-dessus l'agenda : le client, le projet, l'acompte, et les
+   * mêmes outils que dans la conversation (déplacer, acompte reçu, nouveau rendez-vous, clôturer).
+   */
+  async function ouvrirFiche(id, depuis) {
+    let q;
+    try { q = await api('GET', `/api/sha/projets/${id}/fiche`); } catch (e) { return gererErreur(e); }
+    const fond = el('div', { class: 'modale-fond' });
+    const boite = el('div', { class: 'modale fiche-rdv', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'fiche-titre', tabindex: '-1' });
+    const fermer = () => {
+      fond.remove();
+      document.removeEventListener('keydown', echap);
+      // Le bloc a pu être redessiné entre-temps : on le retrouve par son identifiant.
+      const bloc = document.querySelector(`.planning-bloc[data-id="${CSS.escape(id)}"]`) || (depuis && depuis.isConnected ? depuis : null);
+      if (bloc) bloc.focus({ preventScroll: true });
+    };
+    // Échap ferme la fiche, sauf si une autre fenêtre ouverte par-dessus (nouveau rendez-vous) a la main.
+    const echap = (e) => {
+      if (e.key !== 'Escape') return;
+      const fenetres = document.querySelectorAll('.modale-fond');
+      if (fenetres[fenetres.length - 1] !== fond) return;
+      if (!(fond.contains(e.target) || e.target === document.body)) return;
+      fermer();
+    };
+    const rendre = (r) => {
+      const ancienJour = q && q.creneau ? q.creneau.debut.slice(0, 10) : null;
+      q = r;
+      const c = r.client || {};
+      const nom = `${c.prenom || ''} ${c.nom || ''}`.trim() || 'Client';
+      const ligne = etat.projets.find((x) => x.id === r.id);
+      const nonLus = ligne ? ligne.nonLus : 0;
+      boite.replaceChildren(
+        el('div', { class: 'modale-tete' },
+          el('div', { class: 'fiche-qui' },
+            el('h2', { class: 'box-title', id: 'fiche-titre' }, nom),
+            el('p', { class: 'fiche-sujet' }, r.titre)),
+          el('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Fermer', onclick: fermer }, icone('close'))),
+        el('div', { class: 'fiche-resume' },
+          el('span', { class: 'badge badge-' + r.etape }, ETAPES[r.etape]),
+          r.creneau ? el('p', { class: 'creneau-date' }, icone('calendar'), `${Sha.creneau(r.creneau.debut)} · ${Sha.duree(r.creneau.duree)}`) : null,
+          r.devis ? el('p', { class: 'fiche-prix' }, `${r.devis.prix} € · acompte ${r.devis.acompte} €`) : null),
+        el('div', { class: 'fiche-actions' },
+          c.telephone ? el('a', { class: 'btn btn--outline btn--small', href: 'tel:' + String(c.telephone).replace(/\s/g, '') }, el('span', { 'data-text': 'Appeler' }, 'Appeler'), icone('phone')) : null,
+          bouton(nonLus ? `Conversation (${nonLus} non lu${nonLus > 1 ? 's' : ''})` : 'Ouvrir la conversation', { class: 'btn--outline btn--small', onclick: () => {
+            etat.defilAgenda = window.scrollY;
+            etat.retourAgenda = true;
+            etat.onglet = 'demandes';
+            etat.filtre = 'tous';
+            etat.projetId = r.id;
+            fermer();
+            coquille();
+          } }, 'chat')),
+        el('div', { class: 'fiche-outils' }, outils(r, rendreApresAction)));
+      return ancienJour;
+    };
+    const rendreApresAction = async (r) => {
+      const ancienJour = rendre(r);
+      boite.focus({ preventScroll: true });
+      await rafraichirListe();
+      // Un rendez-vous déplacé à un autre jour : l'agenda suit.
+      if (r.creneau && r.creneau.debut.slice(0, 10) !== ancienJour) etat.jour = r.creneau.debut.slice(0, 10);
+      if (redessinerAgenda) redessinerAgenda();
+    };
+    rendre(q);
+    fond.addEventListener('click', (e) => { if (e.target === fond) fermer(); });
+    document.addEventListener('keydown', echap);
+    fond.append(boite);
+    document.body.append(fond);
+    boite.focus({ preventScroll: true });
   }
 
   /* ---------- Photos & flashs ---------- */

@@ -1382,6 +1382,12 @@ route('GET', '/api/sha/projets', (req) => {
     });
 });
 
+// La fiche d'un rendez-vous ouverte depuis l'agenda : les mêmes données, sans marquer les messages comme lus.
+route('GET', '/api/sha/projets/([\\w-]+)/fiche', (req, res, corps, [pid]) => {
+  exigerSha(req);
+  return vueProjet(projet(pid), true);
+});
+
 route('GET', '/api/sha/projets/([\\w-]+)', (req, res, corps, [pid]) => {
   exigerSha(req);
   const p = projet(pid);

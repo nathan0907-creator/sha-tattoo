@@ -110,6 +110,7 @@
     if (route === 'GET /api/sha/etat') return { configure: true };
     if (route === 'POST /api/sha/connexion' || route === 'POST /api/sha/deconnexion') return { ok: true };
     if (route === 'GET /api/sha/projets') return projets.slice().sort((a, b) => b.maj - a.maj).map(ligne);
+    if ((m = /^GET \/api\/sha\/projets\/([\w-]+)\/fiche$/.exec(route))) return vue(trouver(m[1]));
     if ((m = /^GET \/api\/sha\/projets\/([\w-]+)$/.exec(route))) { const p = trouver(m[1]); p.vuSha = p.messages.length; return vue(p); }
     if ((m = /^POST \/api\/sha\/projets\/([\w-]+)\/(\w[\w-]*)$/.exec(route))) {
       const p = trouver(m[1]);
